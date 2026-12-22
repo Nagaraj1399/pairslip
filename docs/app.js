@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id),P=PairSlip, modal=$('modal');
 let ta=false, demo=true, [sales,credits]=P.sample.map(P.parse), historyLog=[], view='all', query='',selected='', result, chosen='', page=0;
 const t=(en,tm)=>ta?tm:en;
 const paths={
+ ask:'M5 3h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-8l-6 4v-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 8h8M8 13h5',
  help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2M12 17h.01',
  file:'M5 3h10l4 4v14H5ZM14 3v5h5M9 12h6M9 16h6',
  save:'M4 4h13l3 3v13H4ZM8 4v6h8V4M8 20v-6h8v6',
@@ -44,7 +45,7 @@ function paint(){
  result=P.reconcile(sales,credits,historyLog);
  let n=result.rows.filter(x=>x.credit).length,total=sales.length,percent=+(100*n/total).toFixed(1);
  let open=total-n,unresolved=sum(result.rows.filter(s=>!s.credit));
- $('nav').innerHTML=btn('help',t('How it works','வழிகாட்டி'),'help','bare')+btn('language',t('தமிழ்','English'),'globe','lang');
+ $('nav').innerHTML=btn('help',t('How it works','வழிகாட்டி'),'help','bare')+btn('ask',t('Ask PairSlip','கேளுங்கள்'),'ask','ask')+btn('language',t('தமிழ்','English'),'globe','lang');
  let lines=Array.from({length:37},(_,i)=>`<path d="M ${i*6-80} 196 Q 130 ${i*5+5} 294 ${152-i*3} T 562 ${45-i*4}"/>`).join('');
  const stat=(label,amt,info)=>`<div class="stat"><div>${label}</div><strong>${money(amt)}</strong><small>${info}</small></div>`;
  $('app').innerHTML=`<section class="intro"><div><h1>${t('Daily reconciliation','தினசரி கணக்கு')}</h1>
@@ -56,7 +57,9 @@ function paint(){
  ${stat(t('Total sales','விற்பனை'),sum(sales),total+t(' receipts',' ரசீதுகள்'))}
  ${stat(t('UPI received','UPI வரவு'),sum(credits),credits.length+t(' payments',' வரவுகள்'))}
  ${stat(t('Open sales','தீராதவை'),unresolved,open+t(' to check',' மீதம்'))}</section>
+ <div id="challenge" aria-live="polite"></div>
  <div class="grid"><section class="panel ledger"><div class="pad"><div class="flex"><h2>${t('Transactions','பரிவர்த்தனைகள்')}</h2><label class="search">${icon('search')}<input type="search" aria-label="Search" placeholder="${t('Search ID or amount','தேடுக')}" id="find"></label></div><div id="tabs"></div></div><div id="table"></div></section><aside id="review" class="panel"></aside></div>`;
+ if(typeof renderChallenge==='function')renderChallenge();
  $('find').value=query;$('find').oninput=e=>{query=e.target.value;page=0;list()};
  $('foot').innerHTML=`<div>${icon('lock')} ${t('Files stay in this tab. Export before reloading.','கோப்புகள் இந்தப் பக்கத்தில் மட்டுமே இருக்கும். புதுப்பிப்பதற்கு முன் பதிவிறக்கவும்.')}</div><a href="https://github.com/Nagaraj1399/pairslip" target="_blank" rel="noopener noreferrer">${icon('code')} GitHub</a>`;
  list();
@@ -86,6 +89,9 @@ function inspect(){
  if(s.credit)html+=`<h3>${t('Linked payment','இணைத்த வரவு')}</h3>`+slip(s.credit)+(s.reason==='time'?btn('hold',t('Move to review','மீண்டும் சரிபார்')):'');
  if(options.length){
  html+=`<h3>${t('Possible payments','சாத்தியமான வரவுகள்')} (${options.length})</h3><div class="options">`+options.map((c,i)=>`<label class="opt"><input type="radio" name="credit" value="${i}" ${chosen===c.id?'checked':''}><span><b>${c.id}</b><small>${c.time||'—'} · ${c.ref||'—'}</small></span><b>${money(c.value)}</b></label>`).join('')+`</div><button class="primary wide" data-act="pair" ${chosen?'':'disabled'}>${icon('tick')}${t('Confirm match','உறுதி செய்')}</button>`;
+ }else if(s.reason==='conflict'){
+ const other=(extra?result.rows:result.extra).find(x=>x.ref===s.ref);
+ if(other)html+='<h3>'+t('Same reference · check amounts','அதே எண் · தொகையைப் பார்க்கவும்')+'</h3>'+slip(other);
  }else if(!s.credit){
  let others=(extra?result.rows.filter(r=>!r.credit):result.extra).filter(x=>x.value===s.value);
  if(others.length)html+=`<h3>${t('Same amount · check references','அதே தொகை · எண்களை சரிபார்க்கவும்')}</h3><div class="options">`+others.map(slip).join('')+'</div>';
@@ -108,6 +114,7 @@ function message(text){
  $('toast').textContent=text;clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',3500);
 }
 function reset(sample,lists){
+ challengeStart=null;challengeTime=null;
  [sales,credits]=lists;demo=sample;historyLog=[];page=0;selected=query=chosen='';view='all';modal.close();modal.innerHTML='';inputs=[];paint();window.scrollTo(0,0);
 }
 function openImport(){
@@ -146,7 +153,7 @@ document.addEventListener('click',e=>{
  const button=e.target.closest('button');if(!button)return;
  const {act,tab,row}=button.dataset;
  if(tab){view=tab;selected=chosen=query='';$('find').value='';page=0;list();return}
- if(row!=null){selected=visible[+row].id;chosen='';list();if(innerWidth<900)$('review').scrollIntoView({block:'start'});return}
+ if(row!=null){selected=visible[+row].id;chosen='';list();if(demo&&challengeStart!==null)checkChallenge(visible[+row]);if(innerWidth<900&&!modal.open)$('review').scrollIntoView({block:'start'});return}
  switch(act){
  case 'language':ta=!ta;paint();break;
  case 'next':case 'previous':page+=act==='next'?1:-1;list();$('tabs').scrollIntoView({block:'nearest'});break;

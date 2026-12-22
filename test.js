@@ -51,3 +51,41 @@ test('2,000 identical prices on both sides produce zero forced guesses',()=>{
  assert.equal(reconcile(batch,batch).extra.length,2000);
 });
 
+const {ask,classify}=require('./docs/explain');
+const sampleDay=reconcile(sales,credits);
+test('three ways to ask about missing ₹350',()=>{
+ for(const text of ['why is ₹350 missing?','₹350 ஏன் பொருந்தவில்லை?','350 yen match aagala']){
+  const answer=ask(text,sampleDay,null,text.includes('ஏன்'));
+  assert.match(answer.text,/R1008/);assert.match(answer.text,/R1999/);assert.equal(answer.items[0].id,'KS-048');
+ }
+});
+test('ID selects the right row regardless of current focus',()=>{
+ const a=ask('explain KS-048',sampleDay,sampleDay.rows[0]);assert.equal(a.items[0].id,'KS-048');
+});
+test('ambiguous amount requests a choice',()=>{
+ assert.deepEqual(ask('₹240',sampleDay).items.map(r=>r.id),['KS-045','KS-046']);
+});
+test('daily response changes after confirmation',()=>{
+ assert.match(ask('Do the totals match?',sampleDay).text,/₹830/);
+ const revised=reconcile(sales,credits,[{sale:'KS-045',credit:'UPI-205'}]);
+ assert.match(ask('மொத்தம் சரியா?',revised,null,true).text,/₹350/);
+});
+test('unrelated requests and invalid IDs do not invent matches',()=>{
+ assert.equal(classify('what is the weather'),'unknown');
+ assert.equal(ask('explain KS-9999',sampleDay,sales[0]).items.length,0);
+ assert.equal(ask('why is ₹548 missing?',sampleDay,sales[0]).items.length,0);
+});
+test('conflicts show the amount difference',()=>{
+ const result=reconcile(read('A,12:00,99.55,R1'),read('B,12:00,99.45,R1'));
+ assert.match(ask('why',result,result.rows[0]).text,/₹0.10/);
+});
+test('held matches can be checked and confirmed again',()=>{
+ const actions=[{sale:'KS-042',credit:null},{sale:'KS-042',credit:'UPI-202'}];
+ assert.equal(reconcile(sales,credits,actions).rows[1].reason,'manual');
+});
+test('cannot manually take a credit with a conflicting reference reserved by another sale',()=>{
+ assert.throws(()=>reconcile(read('A,12:00,100,R1\nB,12:00,90,'),read('C,12:00,90,R1'),[{sale:'B',credit:'C'}]));
+});
+test('column mapping rejects inconsistent row widths',()=>{
+ assert.throws(()=>mapped('id,time,amount\nT,12:00,1,000',{id:0,time:1,amount:2,ref:-1}));
+});

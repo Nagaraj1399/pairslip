@@ -65,9 +65,10 @@ function reconcile(sales,credits,actions=[]){
   }
   for(const {sale,credit} of actions){
     const s=sales.find(x=>x.id===sale),c=credits.find(x=>x.id===credit);
-    if(!s||held.has(sale)||pairs.has(sale)) throw Error('Invalid review');
+    if(!s||pairs.has(sale)) throw Error('Invalid review');
     if(credit===null){held.add(sale);continue;}
-    if(!c||blocked(c)||blocked(s)||s.ref&&s.ref!==c.ref)throw Error('Check references');
+    if(!c||blocked(c)||blocked(s)||s.ref||sr.has(c.ref))throw Error('Check references');
+    held.delete(sale);
     link(s,c,'manual');
   }
   // Only accept a time-based match when it is unique in BOTH directions.
@@ -104,7 +105,8 @@ const sample=[
 'id,time,amount,ref\nKS-041,09:10,650,R1001\nKS-042,09:25,480,\nKS-043,10:05,1250,R1003\nKS-044,10:22,320,\nKS-045,11:10,240,\nKS-046,11:12,240,\nKS-047,12:00,875,R1007\nKS-048,12:42,350,R1008\nKS-049,13:20,1560,\nKS-050,14:12,985,R1010\nKS-051,15:10,720,\nKS-052,17:16,780,R1012',
 'id,time,amount,ref\nUPI-201,09:10,650,R1001\nUPI-202,09:26,480,R1002\nUPI-203,10:06,1250,R1003\nUPI-204,10:24,320,R1004\nUPI-205,11:11,240,R1005\nUPI-206,11:13,240,R1006\nUPI-207,12:00,875,R1007\nUPI-208,12:43,350,R1999\nUPI-209,13:23,1560,R1009\nUPI-210,14:12,985,R1010\nUPI-211,15:10,720,R1011\nUPI-212,17:18,780,R1012'];
 function mapped(input,map){
-  const [, ...rows]=csv(input);
+  const [head, ...rows]=csv(input);
+  rows.forEach((row,i)=>{if(row.length!==head.length)throw Error('Row '+(i+2)+' · Check column count.')});
   const order=['id','time','amount','ref'];
   if(new Set(Object.values(map).filter(i=>i>=0)).size!==Object.values(map).filter(i=>i>=0).length)throw Error('Use different columns for each field.');
   return parse(order.join(',')+'\n'+rows.map(row=>order.map(key=>'"'+(row[map[key]]||'').replace(/"/g,'""')+'"').join(',')).join('\n'));
